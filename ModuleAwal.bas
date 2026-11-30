@@ -783,6 +783,7 @@ End Sub
 
 Public Sub PantauSheetFullscreen()
     Dim nm As String
+    If gSedangUpdate Then Exit Sub
     If Not gPantauAktif Then Exit Sub
 
     On Error Resume Next
