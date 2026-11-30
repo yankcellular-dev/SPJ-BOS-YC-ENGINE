@@ -1,1 +1,1 @@
-IMPORT_BAS|ModTahap|LOKAL:D:\Claude Ai\uji_update\ModTahap.bas
+IMPORT_BAS|ModTahap|https://raw.githubusercontent.com/yankcellular-dev/SPJ-BOS-YC-ENGINE/main/ModTahap.bas
