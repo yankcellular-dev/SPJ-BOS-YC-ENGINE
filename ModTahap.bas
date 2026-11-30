@@ -1392,7 +1392,7 @@ End Sub
 Public Sub RefreshUraianAktif()
     Dim ws As Worksheet
     Dim hasil As String
-
+    If gSedangUpdate Then Exit Sub
     If Len(gNamaRefresh) = 0 Then Exit Sub
 
     On Error Resume Next
