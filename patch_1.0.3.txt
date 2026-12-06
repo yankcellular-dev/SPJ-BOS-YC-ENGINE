@@ -1,2 +1,2 @@
-IMPORT_BAS|modSimulasiUpdate|LOKAL:D:\Claude Ai\uji_update\modSimulasiUpdate.bas
+IMPORT_BAS|modSimulasiUpdate|https://raw.githubusercontent.com/yankcellular-dev/SPJ-BOS-YC-ENGINE/main/modSimulasiUpdate.bas
 RUN|JalankanSimulasiUpdate
