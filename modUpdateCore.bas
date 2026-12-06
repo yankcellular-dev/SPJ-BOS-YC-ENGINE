@@ -11,6 +11,7 @@ Private Const CORE_URL_DAFTAR As String = "https://raw.githubusercontent.com/yan
 Private Const CORE_URL_PATCH As String = "https://raw.githubusercontent.com/yankcellular-dev/SPJ-BOS-YC-ENGINE/main/patch_"
 Private Const CORE_FOLDER_UJI As String = "D:\Claude Ai\uji_update\"
 Public gErrUpdate As String
+Private gHttpErr As String
 
 ' ---------- titik masuk: dipanggil bootstrap (lewat OnTime) ----------
 Public Sub JalankanUpdateCore()
@@ -248,7 +249,8 @@ Private Function CoreSumberPatch(ByVal v As String) As String
 End Function
 
 Private Function CoreAmbil(ByVal sumber As String) As String
-    Dim f As Integer, isi As String, x As Object
+    Dim f As Integer, isi As String, x As Object, url As String
+    gHttpErr = ""
     If LCase$(Left$(sumber, 6)) = "lokal:" Then
         On Error GoTo GagalBaca
         f = FreeFile
@@ -259,19 +261,30 @@ Private Function CoreAmbil(ByVal sumber As String) As String
         CoreAmbil = isi
         Exit Function
 GagalBaca:
+        gHttpErr = "file lokal tidak bisa dibaca: " & Mid$(sumber, 7)
         On Error Resume Next
         Close #f
         On Error GoTo 0
         CoreAmbil = ""
         Exit Function
     End If
-    On Error GoTo GagalHttp
+
+    url = sumber & "?t=" & Format(Now, "hhnnss")
+    On Error Resume Next
+    Set x = Nothing
     Set x = CreateObject("MSXML2.ServerXMLHTTP.6.0")
-    x.Open "GET", sumber & "?t=" & Format(Now, "hhnnss"), False
+    If x Is Nothing Then Set x = CreateObject("WinHttp.WinHttpRequest.5.1")
+    On Error GoTo GagalHttp
+    x.Open "GET", url, False
     x.Send
-    If x.Status = 200 Then CoreAmbil = x.responseText
+    If x.Status = 200 Then
+        CoreAmbil = x.responseText
+    Else
+        gHttpErr = "HTTP " & x.Status & " pada " & sumber
+    End If
     Exit Function
 GagalHttp:
+    gHttpErr = "koneksi gagal (" & Err.Number & " " & Err.Description & ") pada " & sumber
     CoreAmbil = ""
 End Function
 
@@ -339,7 +352,7 @@ End Sub
 Private Sub CoreGantiKode(ByVal nama As String, ByVal isi As String)
     Dim comp As Object, cm As Object, n As Long, cadangan As String
 
-    If Len(isi) = 0 Then gErrUpdate = nama & ": sumber kosong atau tidak bisa dibuka": Exit Sub
+    If Len(isi) = 0 Then gErrUpdate = nama & ": sumber kosong. " & gHttpErr: Exit Sub
     If InStr(1, isi, "Attribute VB_Name = """ & nama & """", vbBinaryCompare) = 0 Then
         gErrUpdate = nama & ": nama di file tidak cocok": Exit Sub
     End If
