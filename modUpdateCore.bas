@@ -2,111 +2,190 @@ Attribute VB_Name = "modUpdateCore"
 Option Explicit
 
 ' ==========================================================================
-' modUpdateCore - logika update. Boleh diganti lewat GitHub kapan saja.
-' Patch dijalankan BERURUTAN sesuai daftar_versi.txt (tidak ada lompatan).
+' modUpdateCore v2 - logika update. Boleh diganti lewat GitHub kapan saja.
+' PRINSIP: perubahan kode hanya dilakukan sebagai langkah TERAKHIR dari sebuah
+' tick. Setiap tick menjadwalkan tick berikutnya SEBELUM mengubah kode, lalu
+' keluar. Status disimpan di property dokumen (tidak ikut hilang saat reset).
 ' ==========================================================================
 Private Const CORE_URL_DAFTAR As String = "https://raw.githubusercontent.com/yankcellular-dev/SPJ-BOS-YC-ENGINE/main/daftar_versi.txt"
 Private Const CORE_URL_PATCH As String = "https://raw.githubusercontent.com/yankcellular-dev/SPJ-BOS-YC-ENGINE/main/patch_"
 Private Const CORE_FOLDER_UJI As String = "D:\Claude Ai\uji_update\"
 Public gErrUpdate As String
 
+' ---------- titik masuk: dipanggil bootstrap (lewat OnTime) ----------
 Public Sub JalankanUpdateCore()
-    Dim vLokal As String, daftar As Variant, vTarget As String
-    Dim i As Long, idxLokal As Long, teksPatch As String, vBerikut As String
-    Dim sesiUID As String, sesiAktif As Boolean, evAsal As Boolean
-    Dim ada As Boolean
+    Dim vLokal As String, daftar As Variant, vTarget As String, vBerikut As String
 
-    evAsal = Application.EnableEvents
-    Application.EnableEvents = False
+    If Len(GetProp("UpdFase")) > 0 Then
+        MsgBox "Update sedang berjalan. Tunggu sampai selesai.", vbInformation
+        Exit Sub
+    End If
+
     On Error GoTo Gagal
-
     vLokal = CoreBacaVersi()
     daftar = CoreBacaDaftar()
     If Not IsArray(daftar) Then
         MsgBox "Tidak bisa mengambil daftar versi. Pastikan internet tersambung.", vbExclamation
-        GoTo Selesai
+        Exit Sub
     End If
 
-    ' Cari posisi versi lokal dalam daftar
-    idxLokal = -1
-    For i = LBound(daftar) To UBound(daftar)
-        If daftar(i) = vLokal Then idxLokal = i
-    Next i
-    If idxLokal = -1 Then
+    If Not CoreAdaDiDaftar(daftar, vLokal) Then
         MsgBox "Versi lokal " & vLokal & " tidak ada di daftar_versi.txt. Update dibatalkan.", vbCritical
-        GoTo Selesai
-    End If
-
-    If idxLokal = UBound(daftar) Then
-        MsgBox "Aplikasi sudah versi terbaru (" & vLokal & ").", vbInformation
-        GoTo Selesai
+        Exit Sub
     End If
 
     vTarget = daftar(UBound(daftar))
+    If vLokal = vTarget Then
+        MsgBox "Aplikasi sudah versi terbaru (" & vLokal & ").", vbInformation
+        Exit Sub
+    End If
+
+    vBerikut = CoreVersiSesudah(daftar, vLokal)
     If MsgBox("Tersedia update dari " & vLokal & " ke " & vTarget & "." & vbCrLf & _
-              "File dicadangkan dulu. Lanjutkan?", vbYesNo + vbQuestion) <> vbYes Then GoTo Selesai
+              "File dicadangkan dulu. Lanjutkan?", vbYesNo + vbQuestion) <> vbYes Then Exit Sub
 
     ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\cadangan_" & vLokal & "_" & _
                             Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
 
-    ' Simpan sesi login sebelum modul diganti
-    sesiUID = CoreSesiUID()
-    sesiAktif = CoreSesiAktif()
+    ' Simpan sesi login sebelum ada modul yang diganti
+    SetProp "UpdSesiUID", CoreSesiUID()
+    SetProp "UpdSesiAktif", CStr(CoreSesiAktif())
+    SetProp "UpdTarget", vTarget
+    SetProp "UpdVersi", vBerikut
+    SetProp "UpdLine", "0"
+    SetProp "UpdErr", ""
+    SetProp "UpdBusy", ""
+    SetProp "UpdFase", "jalan"
 
-    ' Jalankan patch berurutan: versi setelah lokal s.d. target
-    For i = idxLokal + 1 To UBound(daftar)
-        vBerikut = daftar(i)
-        teksPatch = CoreAmbil(CoreSumberPatch(vBerikut))
-        If Len(teksPatch) = 0 Then
-            MsgBox "Patch " & vBerikut & " gagal diunduh. Berhenti di versi " & vLokal & ".", vbCritical
-            GoTo SelesaiSesi
-        End If
-        If Not CoreJalankanPatch(teksPatch) Then
-            MsgBox "Patch " & vBerikut & " belum lengkap. Berhenti di versi " & vLokal & "." & vbCrLf & _
-                   "Penyebab: " & gErrUpdate, vbExclamation
-            GoTo SelesaiSesi
-        End If
-        CoreTulisVersi vBerikut
-        vLokal = vBerikut
-    Next i
-
-    MsgBox "Update selesai sampai versi " & vLokal & IIf(CoreAdaFile("versi.txt"), " (mode uji lokal)", "") & _
-           ". Aplikasi tetap berjalan, tidak perlu ditutup.", vbInformation
-
-SelesaiSesi:
-    CorePulihkanSesi sesiUID, sesiAktif
-Selesai:
-    Application.EnableEvents = evAsal
+    JadwalTick
     Exit Sub
-
 Gagal:
     MsgBox "Update gagal: " & Err.Description & " (" & Err.Number & ")", vbCritical
-    Resume Selesai
 End Sub
 
-' ---------- versi ----------
-Private Function CoreBacaVersi() As String
+' ---------- tick: satu langkah kecil per panggilan ----------
+Public Sub LangkahUpdateCore()
+    Dim teks As String, lines() As String, idx As Long, perintah As String
+    Dim versi As String, target As String, daftar As Variant, nxt As String
+
+    If GetProp("UpdFase") <> "jalan" Then Exit Sub
+    If GetProp("UpdBusy") = "1" Then Exit Sub        ' tick lain sedang berjalan
+    SetProp "UpdBusy", "1"
+
+    On Error GoTo Gagal
+
+    ' Jadwalkan tick berikutnya DULU, sebelum apa pun
+    JadwalTick
+
+    If Len(GetProp("UpdErr")) > 0 Then
+        FinishGagal GetProp("UpdErr")
+        GoTo Selesai
+    End If
+
+    versi = GetProp("UpdVersi")
+    target = GetProp("UpdTarget")
+    teks = CoreAmbil(CoreSumberPatch(versi))
+    If Len(teks) = 0 Then
+        SetProp "UpdErr", "Patch " & versi & " gagal diunduh"
+        GoTo Selesai
+    End If
+
+    lines = CoreBarisPerintah(teks)
+    idx = CLng(Val(GetProp("UpdLine")))
+
+    If idx > UBound(lines) Then
+        ' Patch versi ini selesai: catat versi, lanjut ke versi berikutnya
+        CoreTulisVersi versi
+        SetProp "UpdLine", "0"
+        daftar = CoreBacaDaftar()
+        If Not IsArray(daftar) Then
+            SetProp "UpdErr", "daftar versi tidak bisa dibaca ulang"
+            GoTo Selesai
+        End If
+        nxt = CoreVersiSesudah(daftar, versi)
+        If Len(nxt) = 0 Or versi = target Then
+            FinishSukses target
+        Else
+            SetProp "UpdVersi", nxt
+        End If
+        GoTo Selesai
+    End If
+
+    ' Tandai langkah ini SEBELUM dijalankan, lalu jalankan.
+    ' Langkah yang mengubah kode adalah yang terakhir dalam tick ini.
+    perintah = lines(idx)
+    SetProp "UpdLine", CStr(idx + 1)
+    CoreJalankanSatuPerintah perintah
+    If Len(gErrUpdate) > 0 Then SetProp "UpdErr", gErrUpdate
+
+Selesai:
+    SetProp "UpdBusy", ""
+    Exit Sub
+Gagal:
+    SetProp "UpdErr", "tick: " & Err.Description
+    SetProp "UpdBusy", ""
+End Sub
+
+Private Sub JadwalTick()
+    On Error Resume Next
+    Application.OnTime Now + TimeValue("00:00:01"), "'" & ThisWorkbook.Name & "'!LangkahUpdateCore"
+    On Error GoTo 0
+End Sub
+
+Private Sub FinishSukses(ByVal target As String)
+    SetProp "UpdFase", ""
+    CorePulihkanSesi GetProp("UpdSesiUID"), (GetProp("UpdSesiAktif") = "True")
+    MsgBox "Update selesai sampai versi " & target & ". Aplikasi tetap berjalan, tidak perlu ditutup.", vbInformation
+End Sub
+
+Private Sub FinishGagal(ByVal sebab As String)
+    Dim versi As String
+    versi = CoreBacaVersi()
+    SetProp "UpdFase", ""
+    CorePulihkanSesi GetProp("UpdSesiUID"), (GetProp("UpdSesiAktif") = "True")
+    MsgBox "Update belum lengkap. Berhenti di versi " & versi & "." & vbCrLf & _
+           "Penyebab: " & sebab, vbExclamation
+End Sub
+
+' ---------- property dokumen (status tick) ----------
+Private Function GetProp(ByVal nama As String) As String
     Dim p As Object
     On Error Resume Next
-    Set p = ThisWorkbook.CustomDocumentProperties("VersiAplikasi")
-    If Not p Is Nothing Then CoreBacaVersi = CStr(p.Value)
-    If Len(CoreBacaVersi) = 0 Then CoreBacaVersi = CStr(ThisWorkbook.Worksheets("ttg").Range("ZZ1").Value)
+    Set p = ThisWorkbook.CustomDocumentProperties(nama)
+    If Not p Is Nothing Then GetProp = CStr(p.Value)
     On Error GoTo 0
 End Function
 
-Private Sub CoreTulisVersi(ByVal v As String)
-    Dim p As Object, ws As Worksheet, wasProt As Boolean
+Private Sub SetProp(ByVal nama As String, ByVal v As String)
+    Dim p As Object
     On Error Resume Next
     Set p = Nothing
-    Set p = ThisWorkbook.CustomDocumentProperties("VersiAplikasi")
+    Set p = ThisWorkbook.CustomDocumentProperties(nama)
     If p Is Nothing Then
-        ThisWorkbook.CustomDocumentProperties.Add Name:="VersiAplikasi", LinkToContent:=False, _
+        ThisWorkbook.CustomDocumentProperties.Add Name:=nama, LinkToContent:=False, _
             Type:=msoPropertyTypeString, Value:=v
     Else
         p.Value = v
     End If
-    Err.Clear
+    On Error GoTo 0
+End Sub
 
+' ---------- versi ----------
+Private Function CoreBacaVersi() As String
+    Dim v As String
+    v = GetProp("VersiAplikasi")
+    If Len(v) = 0 Then
+        On Error Resume Next
+        v = CStr(ThisWorkbook.Worksheets("ttg").Range("ZZ1").Value)
+        On Error GoTo 0
+    End If
+    CoreBacaVersi = v
+End Function
+
+Private Sub CoreTulisVersi(ByVal v As String)
+    Dim ws As Worksheet, wasProt As Boolean
+    SetProp "VersiAplikasi", v
+    On Error Resume Next
     Set ws = ThisWorkbook.Worksheets("ttg")
     wasProt = ws.ProtectContents
     If wasProt Then Application.Run "'" & ThisWorkbook.Name & "'!BukaSheetAman", ws
@@ -115,6 +194,20 @@ Private Sub CoreTulisVersi(ByVal v As String)
     On Error GoTo 0
 End Sub
 
+Private Function CoreAdaDiDaftar(ByVal daftar As Variant, ByVal v As String) As Boolean
+    Dim i As Long
+    For i = LBound(daftar) To UBound(daftar)
+        If daftar(i) = v Then CoreAdaDiDaftar = True: Exit Function
+    Next i
+End Function
+
+Private Function CoreVersiSesudah(ByVal daftar As Variant, ByVal v As String) As String
+    Dim i As Long
+    For i = LBound(daftar) To UBound(daftar) - 1
+        If daftar(i) = v Then CoreVersiSesudah = daftar(i + 1): Exit Function
+    Next i
+End Function
+
 ' ---------- sumber (folder uji atau GitHub) ----------
 Private Function CoreAdaFile(ByVal nama As String) As Boolean
     On Error Resume Next
@@ -122,7 +215,6 @@ Private Function CoreAdaFile(ByVal nama As String) As Boolean
     On Error GoTo 0
 End Function
 
-' Daftar versi: array string berurutan, atau Empty kalau gagal
 Private Function CoreBacaDaftar() As Variant
     Dim teks As String, baris() As String, hasil() As String, i As Long, n As Long, t As String
     Dim sumber As String
@@ -183,64 +275,73 @@ GagalHttp:
     CoreAmbil = ""
 End Function
 
-' ---------- menjalankan satu patch ----------
-Private Function CoreJalankanPatch(ByVal teks As String) As Boolean
-    Dim baris As Variant, p() As String, cmd As String, ok As Boolean
-    ok = True
-    gErrUpdate = ""
-    For Each baris In Split(Replace(teks, vbCr, ""), vbLf)
-        If Len(Trim$(baris)) > 0 And Left$(Trim$(baris), 1) <> "#" Then
-            p = Split(Trim$(baris), "|")
-            cmd = UCase$(Trim$(p(0)))
-            Select Case cmd
-                Case "IMPORT_BAS"
-                    If UBound(p) < 2 Then
-                        gErrUpdate = "format IMPORT_BAS salah": ok = False
-                    ElseIf LCase$(Trim$(p(1))) = "modupdate" Or LCase$(Trim$(p(1))) = "modupdatecore" Then
-                        gErrUpdate = "modul updater tidak boleh diganti lewat patch": ok = False
-                    Else
-                        If Not CoreGantiKode(Trim$(p(1)), CoreAmbil(Trim$(p(2)))) Then ok = False
-                    End If
-                Case "SETCODE"
-                    If UBound(p) < 2 Then
-                        gErrUpdate = "format SETCODE salah": ok = False
-                    ElseIf Not CoreGantiKode(Trim$(p(1)), CoreAmbil(Trim$(p(2)))) Then
-                        ok = False
-                    End If
-                Case "RUN"
-                    If UBound(p) < 1 Then
-                        gErrUpdate = "format RUN salah": ok = False
-                    ElseIf Not CoreRunRutin(Trim$(p(1))) Then
-                        ok = False
-                    End If
-                Case Else
-                    gErrUpdate = "perintah tidak dikenal: " & cmd
-                    ok = False
-            End Select
+' Baris perintah patch (tanpa baris kosong dan komentar)
+Private Function CoreBarisPerintah(ByVal teks As String) As String()
+    Dim baris() As String, hasil() As String, i As Long, n As Long, t As String
+    baris = Split(Replace(teks, vbCr, ""), vbLf)
+    ReDim hasil(0 To UBound(baris))
+    For i = LBound(baris) To UBound(baris)
+        t = Trim$(baris(i))
+        If Len(t) > 0 And Left$(t, 1) <> "#" Then
+            hasil(n) = t
+            n = n + 1
         End If
-        If Not ok Then Exit For
-    Next baris
-    CoreJalankanPatch = ok
+    Next i
+    If n = 0 Then
+        ReDim hasil(0 To -1)
+    Else
+        ReDim Preserve hasil(0 To n - 1)
+    End If
+    CoreBarisPerintah = hasil
 End Function
 
-Private Function CoreRunRutin(ByVal namaRutin As String) As Boolean
+' ---------- menjalankan satu perintah patch ----------
+Private Sub CoreJalankanSatuPerintah(ByVal baris As String)
+    Dim p() As String, cmd As String
+    gErrUpdate = ""
+    p = Split(baris, "|")
+    cmd = UCase$(Trim$(p(0)))
+    Select Case cmd
+        Case "IMPORT_BAS"
+            If UBound(p) < 2 Then
+                gErrUpdate = "format IMPORT_BAS salah"
+            ElseIf LCase$(Trim$(p(1))) = "modupdate" Or LCase$(Trim$(p(1))) = "modupdatecore" Then
+                gErrUpdate = "modul updater tidak boleh diganti lewat patch"
+            Else
+                CoreGantiKode Trim$(p(1)), CoreAmbil(Trim$(p(2)))
+            End If
+        Case "SETCODE"
+            If UBound(p) < 2 Then
+                gErrUpdate = "format SETCODE salah"
+            Else
+                CoreGantiKode Trim$(p(1)), CoreAmbil(Trim$(p(2)))
+            End If
+        Case "RUN"
+            If UBound(p) < 1 Then
+                gErrUpdate = "format RUN salah"
+            Else
+                CoreRunRutin Trim$(p(1))
+            End If
+        Case Else
+            gErrUpdate = "perintah tidak dikenal: " & cmd
+    End Select
+End Sub
+
+Private Sub CoreRunRutin(ByVal namaRutin As String)
     On Error GoTo Gagal
     Application.Run "'" & ThisWorkbook.Name & "'!" & namaRutin
-    CoreRunRutin = True
-    Exit Function
+    Exit Sub
 Gagal:
     gErrUpdate = "RUN " & namaRutin & ": " & Err.Description
-    CoreRunRutin = False
-End Function
+End Sub
 
-' Ganti kode modul/sheet yang sudah ada (nama tetap). Kalau belum ada, impor dari file.
-Private Function CoreGantiKode(ByVal nama As String, ByVal isi As String) As Boolean
+' Ganti kode modul yang sudah ada (nama tetap). Kalau belum ada, impor dari file.
+Private Sub CoreGantiKode(ByVal nama As String, ByVal isi As String)
     Dim comp As Object, cm As Object, n As Long, cadangan As String
 
-    CoreGantiKode = False
-    If Len(isi) = 0 Then gErrUpdate = nama & ": sumber kosong atau tidak bisa dibuka": Exit Function
+    If Len(isi) = 0 Then gErrUpdate = nama & ": sumber kosong atau tidak bisa dibuka": Exit Sub
     If InStr(1, isi, "Attribute VB_Name = """ & nama & """", vbBinaryCompare) = 0 Then
-        gErrUpdate = nama & ": nama di file tidak cocok": Exit Function
+        gErrUpdate = nama & ": nama di file tidak cocok": Exit Sub
     End If
 
     On Error Resume Next
@@ -248,8 +349,8 @@ Private Function CoreGantiKode(ByVal nama As String, ByVal isi As String) As Boo
     Set comp = ThisWorkbook.VBProject.VBComponents(nama)
     On Error GoTo 0
     If comp Is Nothing Then
-        CoreGantiKode = CoreImportBaru(nama, isi)
-        Exit Function
+        CoreImportBaru nama, isi
+        Exit Sub
     End If
 
     On Error GoTo GagalGanti
@@ -259,8 +360,7 @@ Private Function CoreGantiKode(ByVal nama As String, ByVal isi As String) As Boo
     If n > 0 Then cm.DeleteLines 1, n
     cm.AddFromString CoreKodeSaja(isi)
     On Error GoTo 0
-    CoreGantiKode = True
-    Exit Function
+    Exit Sub
 
 GagalGanti:
     gErrUpdate = nama & " (ganti kode): " & Err.Description
@@ -269,9 +369,9 @@ GagalGanti:
     If cm.CountOfLines > 0 Then cm.DeleteLines 1, cm.CountOfLines
     If Len(cadangan) > 0 Then cm.AddFromString cadangan
     On Error GoTo 0
-End Function
+End Sub
 
-Private Function CoreImportBaru(ByVal nama As String, ByVal isi As String) As Boolean
+Private Sub CoreImportBaru(ByVal nama As String, ByVal isi As String)
     Dim fso As Object, f As Object, p As String, c As Object
     On Error GoTo Gagal
     Set fso = CreateObject("Scripting.FileSystemObject")
@@ -280,20 +380,14 @@ Private Function CoreImportBaru(ByVal nama As String, ByVal isi As String) As Bo
     f.Write isi
     f.Close
     Set c = ThisWorkbook.VBProject.VBComponents.Import(p)
-    If StrComp(c.Name, nama, vbBinaryCompare) <> 0 Then
-        gErrUpdate = nama & ": hasil impor bernama " & c.Name
-        CoreImportBaru = False
-    Else
-        CoreImportBaru = True
-    End If
+    If StrComp(c.Name, nama, vbBinaryCompare) <> 0 Then gErrUpdate = nama & ": hasil impor bernama " & c.Name
     On Error Resume Next
     fso.DeleteFile p
     On Error GoTo 0
-    Exit Function
+    Exit Sub
 Gagal:
     gErrUpdate = nama & " (impor): " & Err.Description
-    CoreImportBaru = False
-End Function
+End Sub
 
 Private Function CoreKodeSaja(ByVal isi As String) As String
     Dim baris() As String, i As Long, hasil As String
