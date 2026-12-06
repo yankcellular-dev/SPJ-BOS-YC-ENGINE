@@ -95,7 +95,7 @@ Private Function CoreBacaVersi() As String
 End Function
 
 Private Sub CoreTulisVersi(ByVal v As String)
-    Dim p As Object, ws As Worksheet
+    Dim p As Object, ws As Worksheet, wasProt As Boolean
     On Error Resume Next
     Set p = Nothing
     Set p = ThisWorkbook.CustomDocumentProperties("VersiAplikasi")
@@ -105,8 +105,13 @@ Private Sub CoreTulisVersi(ByVal v As String)
     Else
         p.Value = v
     End If
+    Err.Clear
+
     Set ws = ThisWorkbook.Worksheets("ttg")
-    If Not ws.ProtectContents Then ws.Range("ZZ1").Value = v
+    wasProt = ws.ProtectContents
+    If wasProt Then Application.Run "'" & ThisWorkbook.Name & "'!BukaSheetAman", ws
+    ws.Range("ZZ1").Value = v
+    If wasProt Then Application.Run "'" & ThisWorkbook.Name & "'!KunciSheetAman", ws
     On Error GoTo 0
 End Sub
 
