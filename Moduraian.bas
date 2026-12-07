@@ -471,4 +471,3 @@ Private Function NormKeyU(ByVal s As String) As String
     Loop
     NormKeyU = t
 End Function
--------------------------------------------------------------------------------
