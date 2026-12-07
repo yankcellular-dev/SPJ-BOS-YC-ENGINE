@@ -277,17 +277,19 @@ Public Sub IsiMLLainnya(ws As Worksheet, ByVal r As Long)
             ' Judul: Nominal = L, kalau kosong pakai M. Jml Hari = 1
             ws.Cells(r, 13).Formula = "=1"
             ws.Cells(r, 12).Formula = "=IF(ISNUMBER('" & tahapSh & "'!$L$" & baris & "),'" & tahapSh & "'!$L$" & baris & ",'" & tahapSh & "'!$M$" & baris & ")"
-        Case "UPAH"
-            ' Upah Pekerja: K dan L diisi dari nama tukang (IsiJabatanTarif). Jml Hari dari H.
-            PasangMDariH ws, r, tahapSh, "UPAH", baris
-        Case "ITEM"
+          Case "ITEM"
             If isEkstra Then
                 ' Ekstra: L (tarif) diisi dari dbekstra oleh IsiJabatanTarif. Jml Hari dari H.
                 PasangMDariH ws, r, tahapSh, "EKSTRA", baris
+            ElseIf LCase$(Trim$(CStr(sb.Cells(baris, 11).Text))) = "bulan" Then
+                ' Item bulanan (token listrik, langganan internet): sama dengan aturan ASET
+                ws.Cells(r, 13).Formula = "='" & tahapSh & "'!$J$" & baris
+                ws.Cells(r, 12).Formula = "='" & tahapSh & "'!$L$" & baris
             Else
                 ws.Cells(r, 13).Formula = "=1"
                 ws.Cells(r, 12).Formula = "='" & tahapSh & "'!$M$" & baris
             End If
+
     End Select
 End Sub
 ' Isi kolom jumlah hari (M, Q, U, ..., AW) dari kolom H TAHAP, untuk semua 10 blok penerima.
@@ -470,4 +472,43 @@ Private Function NamaSamaTrim(ByVal a As Variant, ByVal b As String) As Boolean
     NamaSamaTrim = (Len(x) > 0 And x = y)
 End Function
 
+' Memasang ulang rumus jumlah hari (M) dan nominal (L) hanya untuk baris
+' uraian yang menautkan ke TAHAP dengan satuan "bulan" (token listrik, langganan internet).
+Private Function IsRumusTahapBulan(ws As Worksheet, ByVal r As Long) As Boolean
+    Dim f As String, tsh As String, trow As Long, p As Long
+    f = ws.Cells(r, 6).Formula
+    If InStr(f, "'TAHAP I'!$C$") > 0 Then
+        tsh = "TAHAP I"
+    ElseIf InStr(f, "'TAHAP II'!$C$") > 0 Then
+        tsh = "TAHAP II"
+    Else
+        Exit Function
+    End If
+    p = InStr(f, "$C$") + 3
+    trow = CLng(Val(Mid$(f, p)))
+    If trow <= 0 Then Exit Function
+    IsRumusTahapBulan = (LCase$(Trim$(CStr(ThisWorkbook.Worksheets(tsh).Cells(trow, 11).Text))) = "bulan")
+End Function
 
+Public Sub PerbaikiRumusBulanU()
+    Dim nama As Variant, ws As Worksheet, r As Long, evAsal As Boolean, wasProt As Boolean
+
+    evAsal = Application.EnableEvents
+    Application.EnableEvents = False
+
+    For Each nama In Array("U-jan", "U-feb", "U-mar", "U-apr", "U-mei", "U-jun", _
+                           "U-jul", "U-ags", "U-sep", "U-okt", "U-nov", "U-des")
+        Set ws = ThisWorkbook.Worksheets(CStr(nama))
+        wasProt = ws.ProtectContents
+        If wasProt Then
+            If Not BukaSheetAman(ws) Then GoTo LanjutSheet
+        End If
+        For r = 3 To 52
+            If IsRumusTahapBulan(ws, r) Then IsiMLLainnya ws, r
+        Next r
+        If wasProt Then KunciSheetAman ws
+LanjutSheet:
+    Next nama
+
+    Application.EnableEvents = evAsal
+End Sub
