@@ -1,0 +1,2 @@
+IMPORT_BAS|Moduraian|https://raw.githubusercontent.com/yankcellular-dev/SPJ-BOS-YC-ENGINE/main/Moduraian.bas
+RUN|IsiSemuaJabatanTarif
