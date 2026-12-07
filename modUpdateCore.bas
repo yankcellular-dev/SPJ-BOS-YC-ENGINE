@@ -17,8 +17,23 @@ Private gHttpErr As String
 Public Sub JalankanUpdateCore()
     Dim vLokal As String, daftar As Variant, vTarget As String, vBerikut As String
 
+
     If Len(GetProp("UpdFase")) > 0 Then
-        MsgBox "Update sedang berjalan. Tunggu sampai selesai.", vbInformation
+        If Not UpdateMacet() Then
+            MsgBox "Update sedang berjalan. Tunggu sampai selesai.", vbInformation
+            Exit Sub
+        End If
+        If MsgBox("Update sebelumnya terhenti (Excel atau laptop mungkin mati)." & vbCrLf & _
+                  "Lanjutkan update ke versi " & GetProp("UpdVersi") & "?", vbYesNo + vbQuestion) <> vbYes Then
+            SetProp "UpdFase", ""
+            SetProp "UpdBusy", ""
+            Exit Sub
+        End If
+        SetProp "UpdLine", "0"
+        SetProp "UpdBusy", ""
+        SetProp "UpdErr", ""
+        SetProp "UpdFase", "jalan"
+        JadwalTick
         Exit Sub
     End If
 
@@ -45,7 +60,7 @@ Public Sub JalankanUpdateCore()
     If MsgBox("Tersedia update dari " & vLokal & " ke " & vTarget & "." & vbCrLf & _
               "File dicadangkan dulu. Lanjutkan?", vbYesNo + vbQuestion) <> vbYes Then Exit Sub
 
-    ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\cadangan_" & vLokal & "_" & _
+    ThisWorkbook.SaveCopyAs ThisWorkbook.path & "\cadangan_" & vLokal & "_" & _
                             Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
 
     ' Simpan sesi login sebelum ada modul yang diganti
@@ -92,7 +107,7 @@ Public Sub LangkahUpdateCore()
     End If
 
     lines = CoreBarisPerintah(teks)
-    idx = CLng(Val(GetProp("UpdLine")))
+    idx = CLng(val(GetProp("UpdLine")))
 
     If idx > UBound(lines) Then
         ' Patch versi ini selesai: catat versi, lanjut ke versi berikutnya
@@ -128,6 +143,7 @@ Gagal:
 End Sub
 
 Private Sub JadwalTick()
+    SetProp "UpdTick", CStr(CDbl(Now))
     On Error Resume Next
     Application.OnTime Now + TimeValue("00:00:01"), "'" & ThisWorkbook.Name & "'!LangkahUpdateCore"
     On Error GoTo 0
@@ -193,6 +209,9 @@ Private Sub CoreTulisVersi(ByVal v As String)
     ws.Range("ZZ1").Value = v
     If wasProt Then Application.Run "'" & ThisWorkbook.Name & "'!KunciSheetAman", ws
     On Error GoTo 0
+    Application.DisplayAlerts = False
+    ThisWorkbook.Save
+    Application.DisplayAlerts = True
 End Sub
 
 Private Function CoreAdaDiDaftar(ByVal daftar As Variant, ByVal v As String) As Boolean
@@ -277,10 +296,10 @@ GagalBaca:
     On Error GoTo GagalHttp
     x.Open "GET", url, False
     x.Send
-    If x.Status = 200 Then
+    If x.status = 200 Then
         CoreAmbil = x.responseText
     Else
-        gHttpErr = "HTTP " & x.Status & " pada " & sumber
+        gHttpErr = "HTTP " & x.status & " pada " & sumber
     End If
     Exit Function
 GagalHttp:
@@ -369,7 +388,7 @@ Private Sub CoreGantiKode(ByVal nama As String, ByVal isi As String)
     On Error GoTo GagalGanti
     Set cm = comp.CodeModule
     n = cm.CountOfLines
-    If n > 0 Then cadangan = cm.Lines(1, n)
+    If n > 0 Then cadangan = cm.lines(1, n)
     If n > 0 Then cm.DeleteLines 1, n
     cm.AddFromString CoreKodeSaja(isi)
     On Error GoTo 0
@@ -431,3 +450,13 @@ Private Sub CorePulihkanSesi(ByVal uid As String, ByVal aktif As Boolean)
     Application.Run "'" & ThisWorkbook.Name & "'!PasangEventAplikasi"
     On Error GoTo 0
 End Sub
+
+Private Function UpdateMacet() As Boolean
+    Dim t As String
+    t = GetProp("UpdTick")
+    If Len(t) = 0 Then
+        UpdateMacet = True
+    Else
+        UpdateMacet = (CDbl(Now) - CDbl(t) > 2 / 1440)
+    End If
+End Function
