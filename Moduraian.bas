@@ -165,6 +165,7 @@ Private Function BlokSumber(ws As Worksheet, r As Long, ByRef shName As String, 
         BlokSumber = True
     End If
 End Function
+
 Public Sub IsiJabatanTarif(ws As Worksheet, r As Long, colNama As Long)
     Dim shName As String, s As Long, e As Long, nm As String
     Dim db As Worksheet, idx As Long, i As Long
@@ -192,16 +193,6 @@ Public Sub IsiJabatanTarif(ws As Worksheet, r As Long, colNama As Long)
     ws.Cells(r, colNama + 1).Value = db.Cells(s + idx - 1, 5).Value   ' kolom E = jabatan
     ws.Cells(r, colNama + 2).Value = db.Cells(s + idx - 1, 6).Value   ' kolom F = tarif
 End Sub
-
-' Membandingkan dua nama tanpa memedulikan spasi di tepi, spasi ganda, dan huruf besar-kecil.
-' Spasi di belakang nama di database tidak lagi menggagalkan pencarian.
-Private Function NamaSamaTrim(ByVal a As Variant, ByVal b As String) As Boolean
-    Dim x As String, y As String
-    If IsError(a) Or IsEmpty(a) Then Exit Function
-    x = NormKeyU(CStr(a))
-    y = NormKeyU(b)
-    NamaSamaTrim = (Len(x) > 0 And x = y)
-End Function
 
 Public Sub IsiSemuaJabatanTarif()
     Dim nama As Variant, ws As Worksheet, r As Long, c As Variant
@@ -470,4 +461,11 @@ Private Function NormKeyU(ByVal s As String) As String
         t = Replace(t, "  ", " ")
     Loop
     NormKeyU = t
+End Function
+Private Function NamaSamaTrim(ByVal a As Variant, ByVal b As String) As Boolean
+    Dim x As String, y As String
+    If IsError(a) Or IsEmpty(a) Then Exit Function
+    x = NormKeyU(CStr(a))
+    y = NormKeyU(b)
+    NamaSamaTrim = (Len(x) > 0 And x = y)
 End Function
