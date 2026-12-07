@@ -469,3 +469,5 @@ Private Function NamaSamaTrim(ByVal a As Variant, ByVal b As String) As Boolean
     y = NormKeyU(b)
     NamaSamaTrim = (Len(x) > 0 And x = y)
 End Function
+
+

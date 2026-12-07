@@ -1,0 +1,3 @@
+IMPORT_BAS|Moduraian|https://raw.githubusercontent.com/yankcellular-dev/SPJ-BOS-YC-ENGINE/main/Moduraian.bas
+IMPORT_BAS|modkwitansi|https://raw.githubusercontent.com/yankcellular-dev/SPJ-BOS-YC-ENGINE/main/modkwitansi.bas
+RUN|PerbaikiRumusBulanU
