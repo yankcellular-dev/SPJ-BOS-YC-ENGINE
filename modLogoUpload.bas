@@ -382,6 +382,8 @@ End Sub
 
 ' Mengubah rumus kop dari =menu6!$F$7 menjadi =IF(menu6!$F$7="","",menu6!$F$7)
 ' Hanya sel yang rumusnya persis sama dengan pola lama yang diubah. Sel lain tidak disentuh.
+
+
 Public Sub PerbaikiRumusKopSheet()
     Dim daftarC As Variant, daftarA As Variant, nama As Variant
     Dim ws As Worksheet, i As Long, wasProt As Boolean, jumlah As Long
