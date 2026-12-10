@@ -121,47 +121,63 @@ End Function
 ' PROSES UPLOAD
 '------------------------------------------------------------------
 Private Sub UploadLogoKeSemuaSheet(namaShape As String)
-    Dim pathGambar As Variant
+    Dim pathGambar As Variant, ws As Worksheet, daftarShape As Collection
+    Dim item As Variant, jumlah As Long, gagal As String
+    Dim evAsal As Boolean, scrAsal As Boolean, wasProt As Boolean
+
     pathGambar = Application.GetOpenFilename( _
         "File Gambar (*.jpg;*.jpeg;*.png;*.gif;*.bmp),*.jpg;*.jpeg;*.png;*.gif;*.bmp", , _
         "Pilih Logo untuk " & namaShape)
-
     If pathGambar = False Then Exit Sub
 
-    Dim ws As Worksheet
-    Dim wsAwal As Worksheet
-    Dim jumlahShapeKena As Long
-    jumlahShapeKena = 0
-
-    Set wsAwal = ActiveSheet
-    Application.ScreenUpdating = False
+    evAsal = Application.EnableEvents
+    scrAsal = Application.ScreenUpdating
     Application.EnableEvents = False
+    Application.ScreenUpdating = False
+    On Error GoTo Pulih
 
     For Each ws In ThisWorkbook.Worksheets
-        Dim daftarShape As Collection
         Set daftarShape = CariSemuaShapeCocok(ws, namaShape)
-
-        If daftarShape.count > 0 Then
-            ' Hanya sheet yang benar-benar punya shape cocok yang
-            ' di-Activate -> sheet lain dilewati sepenuhnya, hemat waktu.
-            ws.Activate
-
-            Dim item As Variant
+        If daftarShape.Count > 0 Then
+            wasProt = ws.ProtectContents
+            If wasProt Then
+                If Not BukaSheetAman(ws) Then
+                    gagal = gagal & "- " & ws.Name & " (proteksi tidak bisa dibuka)" & vbCrLf
+                    GoTo LanjutSheet
+                End If
+            End If
             For Each item In daftarShape
+                On Error Resume Next
                 TerapkanGambarKeSatuShape ws, CType(item), CStr(pathGambar)
-                jumlahShapeKena = jumlahShapeKena + 1
+                If Err.Number <> 0 Then
+                    gagal = gagal & "- " & ws.Name & ": " & Err.Description & vbCrLf
+                    Err.Clear
+                Else
+                    jumlah = jumlah + 1
+                End If
+                On Error GoTo Pulih
             Next item
+            If wasProt Then KunciSheetAman ws
         End If
+LanjutSheet:
     Next ws
 
-    wsAwal.Activate
-    Application.EnableEvents = True
-    Application.ScreenUpdating = True
+Selesai:
+    Application.EnableEvents = evAsal
+    Application.ScreenUpdating = scrAsal
+    MsgBox "Logo berhasil diupload ke " & jumlah & " shape (basis nama """ & namaShape & """)." & _
+           IIf(Len(gagal) > 0, vbCrLf & vbCrLf & "Gagal:" & vbCrLf & gagal, ""), vbInformation, "Upload Logo"
+    Exit Sub
 
-    MsgBox "Logo berhasil diupload ke " & jumlahShapeKena & _
-           " shape (basis nama """ & namaShape & """).", vbInformation, "Upload Logo"
+Pulih:
+    gagal = gagal & "Error " & Err.Number & ": " & Err.Description & vbCrLf
+    On Error Resume Next
+    If Not ws Is Nothing Then
+        If wasProt And ws.ProtectContents = False Then KunciSheetAman ws
+    End If
+    On Error GoTo 0
+    Resume Selesai
 End Sub
-
 
 '------------------------------------------------------------------
 Private Function BacaUkuranPixelPNG(pathFile As String) As Variant
@@ -364,3 +380,53 @@ Public Sub TampilkanSheetKopLogo()
            IIf(Len(gagal) > 0, vbCrLf & vbCrLf & "Gagal:" & vbCrLf & gagal, ""), vbInformation
 End Sub
 
+' Mengubah rumus kop dari =menu6!$F$7 menjadi =IF(menu6!$F$7="","",menu6!$F$7)
+' Hanya sel yang rumusnya persis sama dengan pola lama yang diubah. Sel lain tidak disentuh.
+Public Sub PerbaikiRumusKopSheet()
+    Dim daftarC As Variant, daftarA As Variant, nama As Variant
+    Dim ws As Worksheet, i As Long, wasProt As Boolean, jumlah As Long
+    Dim lama As String, baru As String
+
+    daftarC = Array("abeks-t1", "abpeks-t1", "abeks-t2", "abpeks-t2", _
+                    "sk-jan", "sk-feb", "sk-mar", "sk-apr", "sk-mei", "sk-jun", _
+                    "sk-jul", "sk-ags", "sk-sep", "sk-okt", "sk-nov", "sk-des")
+    daftarA = Array("bafisik", "spb-bukuprint", "spb-print", "SPbuku")
+
+    For Each nama In daftarC
+        Set ws = ThisWorkbook.Worksheets(CStr(nama))
+        wasProt = ws.ProtectContents
+        If wasProt Then
+            If Not BukaSheetAman(ws) Then GoTo LanjutC
+        End If
+        For i = 1 To 6
+            lama = "=menu6!$F$" & (6 + i)
+            If ws.Cells(i, 3).Formula = lama Then
+                baru = "=IF(menu6!$F$" & (6 + i) & "="""","""",menu6!$F$" & (6 + i) & ")"
+                ws.Cells(i, 3).Formula = baru
+                jumlah = jumlah + 1
+            End If
+        Next i
+        If wasProt Then KunciSheetAman ws
+LanjutC:
+    Next nama
+
+    For Each nama In daftarA
+        Set ws = ThisWorkbook.Worksheets(CStr(nama))
+        wasProt = ws.ProtectContents
+        If wasProt Then
+            If Not BukaSheetAman(ws) Then GoTo LanjutA
+        End If
+        For i = 1 To 6
+            lama = "=menu6!F" & (6 + i)
+            If ws.Cells(i, 1).Formula = lama Then
+                baru = "=IF(menu6!F" & (6 + i) & "="""","""",menu6!F" & (6 + i) & ")"
+                ws.Cells(i, 1).Formula = baru
+                jumlah = jumlah + 1
+            End If
+        Next i
+        If wasProt Then KunciSheetAman ws
+LanjutA:
+    Next nama
+
+    MsgBox "Rumus kop diperbaiki: " & jumlah & " sel.", vbInformation
+End Sub
